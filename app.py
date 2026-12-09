@@ -29,6 +29,11 @@ INDICATEURS = {
 
 ANNEE_FIN_ENTRAINEMENT_BACKTEST = 2018  # backtesting : on apprend jusqu'en 2018
 
+# Ordre des pays dans la liste déroulante (le premier est affiché par défaut)
+ORDRE_PAYS = [
+    "Congo", "Sénégal", "Côte d'Ivoire", "Gabon", "France", "États-Unis", "Chine",
+]
+
 # Palette commune à tous les graphiques (adaptée au thème sombre)
 COULEUR_REEL = "#E6EDF7"  # valeurs réelles : blanc bleuté, comme le texte
 BLEU_VIF = "#4C8DFF"  # tendance et prévision
@@ -134,7 +139,7 @@ st.markdown(
 
 st.title("PIB 2000-2025")
 st.markdown(
-    "Sénégal, Côte d'Ivoire, Congo, Gabon, France, États-Unis, Chine : "
+    "Congo, Sénégal, Côte d'Ivoire, Gabon, France, États-Unis, Chine : "
     "explorez 25 ans de chiffres et voyez jusqu'où une simple droite "
     "peut prévoir l'économie."
 )
@@ -157,10 +162,14 @@ fichier, unite, unite_ecart, decimales = INDICATEURS[nom_indicateur]
 est_croissance = "Croissance" in nom_indicateur
 donnees = charger(fichier)
 
-liste_pays = sorted(donnees["pays"].unique())
+# Pays présents dans les données, dans l'ordre choisi ;
+# un éventuel pays absent de ORDRE_PAYS est ajouté à la fin, par ordre alphabétique
+pays_disponibles = set(donnees["pays"])
+liste_pays = [p for p in ORDRE_PAYS if p in pays_disponibles] + sorted(
+    pays_disponibles - set(ORDRE_PAYS)
+)
 with col_pays:
-    pays_defaut = liste_pays.index("Sénégal") if "Sénégal" in liste_pays else 0
-    pays = st.selectbox("Pays", liste_pays, index=pays_defaut)
+    pays = st.selectbox("Pays", liste_pays, index=0)  # index=0 : Congo par défaut
 
 serie = donnees[donnees["pays"] == pays].sort_values("annee")
 annee_min, annee_max = int(serie["annee"].min()), int(serie["annee"].max())
