@@ -18,29 +18,28 @@ import streamlit as st
 # --- Configuration ------------------------------------------------------------
 
 DOSSIER_DATA = Path(__file__).resolve().parent / "data"
+LIEN_DEPOT = "https://github.com/Joe-Wando/App_PIB"
 
-# Nom affiché -> (fichier CSV, unité, nombre de décimales)
+# Nom affiché -> (fichier CSV, unité des valeurs, unité des écarts, décimales)
+# Pour la croissance, un écart entre deux pourcentages se dit en « points de % ».
 INDICATEURS = {
-    "PIB par habitant (USD constants 2015)": ("pib_par_habitant.csv", "USD", 0),
-    "Croissance du PIB (% par an)": ("croissance.csv", "points de %", 1),
+    "PIB par habitant (USD constants 2015)": ("pib_par_habitant.csv", "USD", "USD", 0),
+    "Croissance du PIB (% par an)": ("croissance.csv", "%", "points de %", 1),
 }
 
 ANNEE_FIN_ENTRAINEMENT_BACKTEST = 2018  # backtesting : on apprend jusqu'en 2018
 
-# Réglages des graphiques pour qu'ils restent lisibles sur téléphone
+# Palette commune à tous les graphiques
+BLEU_NUIT = "#0F1E3D"  # valeurs réelles
+BLEU_VIF = "#1F6FEB"  # tendance et prévision
+BLEU_BANDE = "rgba(31, 111, 235, 0.15)"  # bande d'incertitude (bleu clair transparent)
+GRILLE = "rgba(15, 30, 61, 0.08)"  # grille très légère
+
+# Graphiques sans barre d'outils : plus propre, surtout sur téléphone
 CONFIG_PLOTLY = {"displayModeBar": False, "responsive": True}
 
 
-def mise_en_page(fig, titre_y):
-    """Mise en page commune : compacte, légende sous le graphique."""
-    fig.update_layout(
-        height=400,
-        margin=dict(l=10, r=10, t=30, b=10),
-        legend=dict(orientation="h", yanchor="top", y=-0.15, x=0),
-        yaxis_title=titre_y,
-        hovermode="x unified",
-    )
-    return fig
+# --- Fonctions utilitaires ----------------------------------------------------
 
 
 @st.cache_data
@@ -61,205 +60,320 @@ def regression_lineaire(annees, valeurs):
     return a, b, ecart_type
 
 
-def formater(valeur, unite, decimales):
-    """Affiche un nombre à la française : espace pour les milliers, virgule décimale."""
-    texte = f"{valeur:,.{decimales}f}".replace(",", " ").replace(".", ",")
+def formater(valeur, unite, decimales, signe=False):
+    """Nombre au format français : espace pour les milliers, virgule décimale.
+
+    signe=True ajoute un « + » devant les nombres positifs (utile pour les variations).
+    """
+    motif = f"{{:{'+' if signe else ''},.{decimales}f}}"
+    texte = motif.format(valeur).replace(",", " ").replace(".", ",")
     return f"{texte} {unite}"
+
+
+def infobulle(nom, unite, decimales):
+    """Modèle d'infobulle plotly : « Réel : 1 234 USD »."""
+    return f"{nom} : %{{y:,.{decimales}f}} {unite}<extra></extra>"
+
+
+def mise_en_page(fig, unite, zero=False):
+    """Style commun à tous les graphiques."""
+    fig.update_layout(
+        height=380,
+        margin=dict(l=0, r=0, t=10, b=0),
+        paper_bgcolor="rgba(0,0,0,0)",  # fond transparent : on voit le thème
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=BLEU_NUIT),
+        separators=", ",  # virgule décimale, espace pour les milliers
+        hovermode="x unified",
+        hoverlabel=dict(bgcolor="white", font_color=BLEU_NUIT),
+        legend=dict(orientation="h", yanchor="top", y=-0.15, x=0, title_text=""),
+    )
+    fig.update_xaxes(
+        title_text="Année", tickformat="d", gridcolor=GRILLE, zeroline=False,
+        hoverformat="d",
+    )
+    fig.update_yaxes(title_text=unite, gridcolor=GRILLE, zeroline=False)
+    # Zone Covid : l'année 2020 grisée
+    fig.add_vrect(
+        x0=2019.5, x1=2020.5, fillcolor="grey", opacity=0.12, line_width=0,
+        annotation_text="Covid", annotation_position="top left",
+        annotation_font=dict(size=11, color="grey"),
+    )
+    # Ligne du zéro, utile pour la croissance (négatif = récession)
+    if zero:
+        fig.add_hline(y=0, line_width=1, line_color=BLEU_NUIT, opacity=0.4)
+    return fig
+
+
+def courbe_reelle(serie, unite, decimales):
+    """Trace des valeurs réelles, identique sur tous les graphiques."""
+    return go.Scatter(
+        x=serie["annee"], y=serie["valeur"], mode="lines+markers", name="Réel",
+        line=dict(color=BLEU_NUIT, width=2), marker=dict(size=5),
+        hovertemplate=infobulle("Réel", unite, decimales),
+    )
+
+
+def afficher(fig):
+    """Affiche un graphique sur toute la largeur disponible."""
+    st.plotly_chart(fig, width="stretch", config=CONFIG_PLOTLY)
 
 
 # --- Page ---------------------------------------------------------------------
 
 st.set_page_config(page_title="PIB 2000-2025", page_icon="📈", layout="centered")
 
-st.title("📈 PIB 2000-2025 : testez un modèle simple")
+# Cartes de chiffres un peu plus compactes, pour que 4 tiennent sur une ligne
+st.markdown(
+    "<style>[data-testid='stMetricValue']{font-size:1.5rem;}</style>",
+    unsafe_allow_html=True,
+)
 
-st.warning(
-    "⚠️ **Démo pédagogique, pas une prévision officielle.** "
-    "Le modèle ne connaît ni le prix du pétrole ni les crises."
+# --- 1. En-tête ---
+
+st.title("PIB 2000-2025")
+st.markdown(
+    "Sénégal, Côte d'Ivoire, Congo, Gabon, France, États-Unis, Chine : "
+    "explorez 25 ans de chiffres et voyez jusqu'où une simple droite "
+    "peut prévoir l'économie."
+)
+st.info(
+    "Démo pédagogique, pas une prévision officielle. "
+    "Le modèle ne connaît ni le prix du pétrole ni les crises.",
+    icon="ℹ️",
 )
 
 # Vérification : les données ont-elles été téléchargées ?
 if not (DOSSIER_DATA / "croissance.csv").exists():
-    st.error(
-        "Données introuvables. Lancez d'abord `python telecharger_donnees.py`."
-    )
+    st.error("Données introuvables. Lancez d'abord `python telecharger_donnees.py`.")
     st.stop()
 
-# --- 1. Choix du pays et de l'indicateur ---
+# --- 2. Choix de l'indicateur et du pays, côte à côte ---
 
-nom_indicateur = st.selectbox("Indicateur", list(INDICATEURS))
-fichier, unite, decimales = INDICATEURS[nom_indicateur]
+col_indicateur, col_pays = st.columns(2)
+with col_indicateur:
+    nom_indicateur = st.selectbox("Indicateur", list(INDICATEURS))
+fichier, unite, unite_ecart, decimales = INDICATEURS[nom_indicateur]
+est_croissance = "Croissance" in nom_indicateur
 donnees = charger(fichier)
 
 liste_pays = sorted(donnees["pays"].unique())
-pays_defaut = liste_pays.index("Sénégal") if "Sénégal" in liste_pays else 0
-pays = st.selectbox("Pays", liste_pays, index=pays_defaut)
+with col_pays:
+    pays_defaut = liste_pays.index("Sénégal") if "Sénégal" in liste_pays else 0
+    pays = st.selectbox("Pays", liste_pays, index=pays_defaut)
 
 serie = donnees[donnees["pays"] == pays].sort_values("annee")
 annee_min, annee_max = int(serie["annee"].min()), int(serie["annee"].max())
+derniere_valeur = float(serie["valeur"].iloc[-1])
 
-# --- 2. Courbe historique ---
+# --- 3. Emplacement des cartes de chiffres clés ---
+# Les cartes s'affichent ici, en haut, mais on les remplit plus bas :
+# elles dépendent des curseurs placés dans l'onglet « Prévision ».
+zone_cartes = st.container()
 
-st.subheader(f"Historique : {pays}")
-fig_hist = go.Figure(
-    go.Scatter(
-        x=serie["annee"],
-        y=serie["valeur"],
-        mode="lines+markers",
-        name="Réel",
-        line=dict(color="#1f77b4", width=2),
-    )
-)
-if "Croissance" in nom_indicateur:
-    fig_hist.add_hline(y=0, line_width=1, line_color="black")
-st.plotly_chart(
-    mise_en_page(fig_hist, unite), width="stretch", config=CONFIG_PLOTLY
+# --- 4. Onglets ---
+
+onglet_hist, onglet_prev, onglet_bt = st.tabs(
+    ["Historique", "Prévision", "Le modèle a-t-il vu juste ?"]
 )
 
-# --- 3. Modèle de tendance ---
+# Onglet 1 : historique
+with onglet_hist:
+    fig_hist = go.Figure(courbe_reelle(serie, unite, decimales))
+    afficher(mise_en_page(fig_hist, unite, zero=est_croissance))
 
-st.subheader("Modèle de tendance (droite)")
-st.caption(
-    "On trace la droite qui passe au plus près des points choisis, "
-    "puis on la prolonge dans le futur."
-)
-
-annees_entrainement = st.slider(
-    "Années utilisées pour entraîner le modèle",
-    min_value=annee_min,
-    max_value=annee_max,
-    value=(annee_min, annee_max),
-)
-horizon = st.slider("Horizon de prévision (années)", min_value=1, max_value=5, value=3)
-
-debut, fin = annees_entrainement
-entrainement = serie[(serie["annee"] >= debut) & (serie["annee"] <= fin)]
-
-if len(entrainement) < 3:
-    st.info("Choisissez au moins 3 années pour entraîner le modèle.")
-else:
-    x = entrainement["annee"].to_numpy(dtype=float)
-    y = entrainement["valeur"].to_numpy(dtype=float)
-    a, b, sigma = regression_lineaire(x, y)
-
-    # Prévision pour les années qui suivent la fin de l'entraînement
-    annees_futures = np.arange(fin + 1, fin + horizon + 1)
-    prevision = a * annees_futures + b
-    # Bande d'incertitude : ± 2 écarts-types des résidus (≈ 95 % si erreurs "normales")
-    bas, haut = prevision - 2 * sigma, prevision + 2 * sigma
-
-    fig_modele = go.Figure()
-    fig_modele.add_trace(
-        go.Scatter(
-            x=serie["annee"], y=serie["valeur"], mode="lines+markers",
-            name="Réel", line=dict(color="#1f77b4"),
+# Onglet 2 : modèle de tendance et prévision
+prevision_finale = None  # reste vide si le modèle ne peut pas être entraîné
+with onglet_prev:
+    st.caption(
+        "On trace la droite qui passe au plus près des points choisis, "
+        "puis on la prolonge dans le futur."
+    )
+    col_annees, col_horizon = st.columns(2)
+    with col_annees:
+        debut, fin = st.slider(
+            "Années d'entraînement",
+            min_value=annee_min, max_value=annee_max, value=(annee_min, annee_max),
         )
-    )
-    fig_modele.add_trace(
-        go.Scatter(
-            x=x, y=a * x + b, mode="lines", name="Tendance (entraînement)",
-            line=dict(color="#ff7f0e", dash="dot"),
+    with col_horizon:
+        horizon = st.slider("Horizon (années)", min_value=1, max_value=5, value=3)
+
+    entrainement = serie[(serie["annee"] >= debut) & (serie["annee"] <= fin)]
+
+    if len(entrainement) < 3:
+        st.info("Choisissez au moins 3 années pour entraîner le modèle.")
+    else:
+        x = entrainement["annee"].to_numpy(dtype=float)
+        y = entrainement["valeur"].to_numpy(dtype=float)
+        a, b, sigma = regression_lineaire(x, y)
+
+        # Prévision pour les années qui suivent la fin de l'entraînement
+        annees_futures = np.arange(fin + 1, fin + horizon + 1)
+        prevision = a * annees_futures + b
+        # Bande d'incertitude : ± 2 écarts-types des résidus (≈ 95 % si erreurs "normales")
+        bas, haut = prevision - 2 * sigma, prevision + 2 * sigma
+        prevision_finale = float(prevision[-1])
+        marge = 2 * sigma
+
+        fig_prev = go.Figure()
+        # Bande : on trace le haut puis le bas en remplissant l'espace entre les deux
+        fig_prev.add_trace(
+            go.Scatter(
+                x=np.concatenate([annees_futures, annees_futures[::-1]]),
+                y=np.concatenate([haut, bas[::-1]]),
+                fill="toself", fillcolor=BLEU_BANDE, line=dict(width=0),
+                name="Marge d'erreur", hoverinfo="skip",
+            )
         )
-    )
-    # Bande : on trace le haut puis le bas en remplissant l'espace entre les deux
-    fig_modele.add_trace(
-        go.Scatter(
-            x=np.concatenate([annees_futures, annees_futures[::-1]]),
-            y=np.concatenate([haut, bas[::-1]]),
-            fill="toself", fillcolor="rgba(255,127,14,0.2)",
-            line=dict(width=0), name="Incertitude (± 2 écarts-types)",
-            hoverinfo="skip",
+        fig_prev.add_trace(courbe_reelle(serie, unite, decimales))
+        fig_prev.add_trace(
+            go.Scatter(
+                x=x, y=a * x + b, mode="lines", name="Tendance",
+                line=dict(color=BLEU_VIF, width=1.5, dash="dot"),
+                hovertemplate=infobulle("Tendance", unite, decimales),
+            )
         )
-    )
-    fig_modele.add_trace(
-        go.Scatter(
-            x=annees_futures, y=prevision, mode="lines+markers", name="Prévision",
-            line=dict(color="#ff7f0e", width=3),
+        fig_prev.add_trace(
+            go.Scatter(
+                x=annees_futures, y=prevision, mode="lines+markers",
+                name="Prévision", line=dict(color=BLEU_VIF, width=3),
+                marker=dict(size=7),
+                customdata=np.column_stack([bas, haut]),
+                hovertemplate=(
+                    f"Prévision : %{{y:,.{decimales}f}} {unite}"
+                    f" (entre %{{customdata[0]:,.{decimales}f}}"
+                    f" et %{{customdata[1]:,.{decimales}f}})<extra></extra>"
+                ),
+            )
         )
-    )
-    st.plotly_chart(
-        mise_en_page(fig_modele, unite), width="stretch", config=CONFIG_PLOTLY
-    )
+        afficher(mise_en_page(fig_prev, unite, zero=est_croissance))
 
-    pente = formater(a, unite, decimales + 1)
-    st.markdown(
-        f"Sur {debut}-{fin}, la tendance est de **{pente} par an**. "
-        f"Prévision pour {annees_futures[-1]} : "
-        f"**{formater(prevision[-1], unite, decimales)}** "
-        f"(entre {formater(bas[-1], unite, decimales)} "
-        f"et {formater(haut[-1], unite, decimales)})."
-    )
-
-# --- 4. Mini backtesting ---
-
-st.subheader("Le modèle aurait-il bien prédit le passé ?")
-st.caption(
-    f"On fait comme si on était en {ANNEE_FIN_ENTRAINEMENT_BACKTEST} : "
-    f"le modèle apprend sur {annee_min}-{ANNEE_FIN_ENTRAINEMENT_BACKTEST}, "
-    f"prédit {ANNEE_FIN_ENTRAINEMENT_BACKTEST + 1}-2025, "
-    "puis on compare avec ce qui s'est vraiment passé."
-)
-
-passe = serie[serie["annee"] <= ANNEE_FIN_ENTRAINEMENT_BACKTEST]
-futur = serie[serie["annee"] > ANNEE_FIN_ENTRAINEMENT_BACKTEST]
-
-if len(passe) < 3 or futur.empty:
-    st.info("Pas assez de données pour ce test.")
-else:
-    a_bt, b_bt, _ = regression_lineaire(
-        passe["annee"].to_numpy(dtype=float), passe["valeur"].to_numpy(dtype=float)
-    )
-    prevu = a_bt * futur["annee"].to_numpy(dtype=float) + b_bt
-    reel = futur["valeur"].to_numpy(dtype=float)
-    mae = float(np.mean(np.abs(reel - prevu)))  # erreur absolue moyenne
-
-    fig_bt = go.Figure()
-    fig_bt.add_trace(
-        go.Scatter(
-            x=serie["annee"], y=serie["valeur"], mode="lines+markers",
-            name="Réel", line=dict(color="#1f77b4"),
+        st.markdown(
+            f"Sur {debut}-{fin}, la tendance est de "
+            f"**{formater(a, unite_ecart, decimales + 1, signe=True)} par an**. "
+            f"Prévision pour {annees_futures[-1]} : "
+            f"**{formater(prevision_finale, unite, decimales)}** "
+            f"(entre {formater(bas[-1], unite, decimales)} "
+            f"et {formater(haut[-1], unite, decimales)})."
         )
+
+# Onglet 3 : mini backtesting
+mae = None  # reste vide s'il n'y a pas assez de données
+with onglet_bt:
+    st.caption(
+        f"On fait comme si on était en {ANNEE_FIN_ENTRAINEMENT_BACKTEST} : "
+        f"le modèle apprend sur {annee_min}-{ANNEE_FIN_ENTRAINEMENT_BACKTEST}, "
+        f"prédit {ANNEE_FIN_ENTRAINEMENT_BACKTEST + 1}-2025, "
+        "puis on compare avec ce qui s'est vraiment passé."
     )
-    fig_bt.add_trace(
-        go.Scatter(
-            x=futur["annee"], y=prevu, mode="lines+markers",
-            name=f"Prévu (appris jusqu'en {ANNEE_FIN_ENTRAINEMENT_BACKTEST})",
-            line=dict(color="#d62728", dash="dash"),
+
+    passe = serie[serie["annee"] <= ANNEE_FIN_ENTRAINEMENT_BACKTEST]
+    futur = serie[serie["annee"] > ANNEE_FIN_ENTRAINEMENT_BACKTEST]
+
+    if len(passe) < 3 or futur.empty:
+        st.info("Pas assez de données pour ce test.")
+    else:
+        a_bt, b_bt, _ = regression_lineaire(
+            passe["annee"].to_numpy(dtype=float), passe["valeur"].to_numpy(dtype=float)
         )
-    )
-    fig_bt.add_vline(
-        x=ANNEE_FIN_ENTRAINEMENT_BACKTEST + 0.5, line_dash="dot", line_color="grey"
-    )
-    st.plotly_chart(
-        mise_en_page(fig_bt, unite), width="stretch", config=CONFIG_PLOTLY
-    )
+        prevu = a_bt * futur["annee"].to_numpy(dtype=float) + b_bt
+        reel = futur["valeur"].to_numpy(dtype=float)
+        mae = float(np.mean(np.abs(reel - prevu)))  # erreur absolue moyenne
 
-    st.metric("MAE (erreur absolue moyenne)", formater(mae, unite, decimales))
-    st.markdown(
-        f"👉 **En clair :** entre {int(futur['annee'].min())} et "
-        f"{int(futur['annee'].max())}, le modèle s'est trompé en moyenne de "
-        f"**{formater(mae, unite, decimales)}** par année, à la hausse ou à la baisse. "
-        "Plus ce chiffre est petit, plus le modèle a vu juste."
-    )
-
-    # Tableau détaillé, replié par défaut pour ne pas encombrer l'écran du téléphone
-    with st.expander("Voir le détail année par année"):
-        detail = pd.DataFrame(
-            {
-                "Année": futur["annee"].astype(int).to_numpy(),
-                "Réel": reel.round(decimales),
-                "Prévu": prevu.round(decimales),
-                "Écart": (reel - prevu).round(decimales),
-            }
+        fig_bt = go.Figure()
+        fig_bt.add_trace(courbe_reelle(serie, unite, decimales))
+        fig_bt.add_trace(
+            go.Scatter(
+                x=futur["annee"], y=prevu, mode="lines+markers",
+                name=f"Prévu (appris jusqu'en {ANNEE_FIN_ENTRAINEMENT_BACKTEST})",
+                line=dict(color=BLEU_VIF, width=2.5, dash="dash"),
+                marker=dict(size=6),
+                hovertemplate=infobulle("Prévu", unite, decimales),
+            )
         )
-        st.dataframe(detail, hide_index=True, width="stretch")
+        # Trait vertical : la « date » à laquelle le modèle fait sa prévision
+        fig_bt.add_vline(
+            x=ANNEE_FIN_ENTRAINEMENT_BACKTEST + 0.5, line_dash="dot",
+            line_color="grey", line_width=1,
+        )
+        afficher(mise_en_page(fig_bt, unite, zero=est_croissance))
 
-# --- Source ---
+        st.markdown(
+            f"👉 **En clair :** entre {int(futur['annee'].min())} et "
+            f"{int(futur['annee'].max())}, le modèle s'est trompé en moyenne de "
+            f"**{formater(mae, unite_ecart, decimales)}** par année, à la hausse "
+            "ou à la baisse. Plus ce chiffre est petit, plus le modèle a vu juste."
+        )
+
+        # Tableau détaillé, replié par défaut pour ne pas encombrer l'écran
+        with st.expander("Voir le détail année par année"):
+            detail = pd.DataFrame(
+                {
+                    "Année": futur["annee"].astype(int).astype(str).to_numpy(),
+                    "Réel": [formater(v, unite, decimales) for v in reel],
+                    "Prévu": [formater(v, unite, decimales) for v in prevu],
+                    "Écart": [
+                        formater(v, unite_ecart, decimales, signe=True)
+                        for v in reel - prevu
+                    ],
+                }
+            )
+            st.dataframe(detail, hide_index=True, width="stretch")
+
+# --- 3 (suite). Remplissage des cartes de chiffres clés ---
+
+with zone_cartes:
+    # Unité courte des écarts, pour que le texte tienne dans les cartes
+    unite_carte = "pts" if est_croissance else unite
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric(
+        f"Valeur {annee_max}",
+        formater(derniere_valeur, unite, decimales),
+        border=True,
+        help="Dernière valeur connue (Banque mondiale).",
+    )
+    if prevision_finale is not None:
+        # Variation par rapport à la dernière valeur connue
+        if est_croissance:
+            variation = formater(
+                prevision_finale - derniere_valeur, unite_carte, decimales, signe=True
+            )
+        else:
+            variation = formater(
+                100 * (prevision_finale / derniere_valeur - 1), "%", 1, signe=True
+            )
+        c2.metric(
+            f"Prévision {fin + horizon}",
+            formater(prevision_finale, unite, decimales),
+            delta=variation,
+            border=True,
+            help=f"Variation par rapport à la valeur {annee_max}.",
+        )
+        c3.metric(
+            "Marge d'erreur",
+            "± " + formater(marge, unite_carte, decimales),
+            border=True,
+            help="± 2 écarts-types des erreurs du modèle sur les années d'entraînement.",
+        )
+    else:
+        c2.metric("Prévision", "—", border=True)
+        c3.metric("Marge d'erreur", "—", border=True)
+    c4.metric(
+        "Erreur moyenne (MAE)",
+        formater(mae, unite_carte, decimales) if mae is not None else "—",
+        border=True,
+        help=f"Écart moyen entre prévu et réel sur "
+        f"{ANNEE_FIN_ENTRAINEMENT_BACKTEST + 1}-{annee_max} "
+        "(onglet « Le modèle a-t-il vu juste ? »).",
+    )
+
+# --- 5. Pied de page ---
 
 st.divider()
 st.caption(
     "Source : [Banque mondiale, World Development Indicators]"
     "(https://data.worldbank.org/) — indicateurs NY.GDP.PCAP.KD et "
-    "NY.GDP.MKTP.KD.ZG. Licence [CC BY 4.0]"
-    "(https://creativecommons.org/licenses/by/4.0/)."
+    "NY.GDP.MKTP.KD.ZG, licence [CC BY 4.0]"
+    "(https://creativecommons.org/licenses/by/4.0/). "
+    f"Code source : [GitHub]({LIEN_DEPOT})."
 )
