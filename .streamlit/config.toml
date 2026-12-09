@@ -1,8 +1,8 @@
-# Thème de l'application : sobre et pro, fond clair
+# Thème de l'application : sobre et pro, fond sombre (plus reposant pour les yeux)
 [theme]
-base = "light"
-primaryColor = "#1F6FEB"              # bleu vif : boutons, curseurs, accents
-backgroundColor = "#FAFAF7"           # blanc cassé : fond de page
-secondaryBackgroundColor = "#EEF2F7"  # gris-bleu clair : encadrés, cartes
-textColor = "#0F1E3D"                 # bleu nuit : texte
+base = "dark"
+primaryColor = "#4C8DFF"              # bleu vif éclairci : boutons, curseurs, accents
+backgroundColor = "#0F1E3D"           # bleu nuit : fond de page
+secondaryBackgroundColor = "#18294F"  # bleu nuit plus clair : encadrés, cartes
+textColor = "#E6EDF7"                 # blanc bleuté : texte
 font = "sans serif"

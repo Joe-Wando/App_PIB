@@ -29,11 +29,12 @@ INDICATEURS = {
 
 ANNEE_FIN_ENTRAINEMENT_BACKTEST = 2018  # backtesting : on apprend jusqu'en 2018
 
-# Palette commune à tous les graphiques
-BLEU_NUIT = "#0F1E3D"  # valeurs réelles
-BLEU_VIF = "#1F6FEB"  # tendance et prévision
-BLEU_BANDE = "rgba(31, 111, 235, 0.15)"  # bande d'incertitude (bleu clair transparent)
-GRILLE = "rgba(15, 30, 61, 0.08)"  # grille très légère
+# Palette commune à tous les graphiques (adaptée au thème sombre)
+COULEUR_REEL = "#E6EDF7"  # valeurs réelles : blanc bleuté, comme le texte
+BLEU_VIF = "#4C8DFF"  # tendance et prévision
+BLEU_BANDE = "rgba(76, 141, 255, 0.22)"  # bande d'incertitude (bleu clair transparent)
+GRILLE = "rgba(230, 237, 247, 0.08)"  # grille très légère
+FOND_INFOBULLE = "#18294F"  # même couleur que les encadrés du thème
 
 # Graphiques sans barre d'outils : plus propre, surtout sur téléphone
 CONFIG_PLOTLY = {"displayModeBar": False, "responsive": True}
@@ -82,10 +83,10 @@ def mise_en_page(fig, unite, zero=False):
         margin=dict(l=0, r=0, t=10, b=0),
         paper_bgcolor="rgba(0,0,0,0)",  # fond transparent : on voit le thème
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color=BLEU_NUIT),
+        font=dict(color=COULEUR_REEL),
         separators=", ",  # virgule décimale, espace pour les milliers
         hovermode="x unified",
-        hoverlabel=dict(bgcolor="white", font_color=BLEU_NUIT),
+        hoverlabel=dict(bgcolor=FOND_INFOBULLE, font_color=COULEUR_REEL),
         legend=dict(orientation="h", yanchor="top", y=-0.15, x=0, title_text=""),
     )
     fig.update_xaxes(
@@ -95,13 +96,13 @@ def mise_en_page(fig, unite, zero=False):
     fig.update_yaxes(title_text=unite, gridcolor=GRILLE, zeroline=False)
     # Zone Covid : l'année 2020 grisée
     fig.add_vrect(
-        x0=2019.5, x1=2020.5, fillcolor="grey", opacity=0.12, line_width=0,
+        x0=2019.5, x1=2020.5, fillcolor="white", opacity=0.07, line_width=0,
         annotation_text="Covid", annotation_position="top left",
-        annotation_font=dict(size=11, color="grey"),
+        annotation_font=dict(size=11, color="#9AA8C2"),
     )
     # Ligne du zéro, utile pour la croissance (négatif = récession)
     if zero:
-        fig.add_hline(y=0, line_width=1, line_color=BLEU_NUIT, opacity=0.4)
+        fig.add_hline(y=0, line_width=1, line_color=COULEUR_REEL, opacity=0.4)
     return fig
 
 
@@ -109,7 +110,7 @@ def courbe_reelle(serie, unite, decimales):
     """Trace des valeurs réelles, identique sur tous les graphiques."""
     return go.Scatter(
         x=serie["annee"], y=serie["valeur"], mode="lines+markers", name="Réel",
-        line=dict(color=BLEU_NUIT, width=2), marker=dict(size=5),
+        line=dict(color=COULEUR_REEL, width=2), marker=dict(size=5),
         hovertemplate=infobulle("Réel", unite, decimales),
     )
 
@@ -137,10 +138,9 @@ st.markdown(
     "explorez 25 ans de chiffres et voyez jusqu'où une simple droite "
     "peut prévoir l'économie."
 )
-st.info(
-    "Démo pédagogique, pas une prévision officielle. "
-    "Le modèle ne connaît ni le prix du pétrole ni les crises.",
-    icon="ℹ️",
+st.caption(
+    "Projection par tendance linéaire, à visée illustrative. "
+    "Ne constitue pas une prévision officielle."
 )
 
 # Vérification : les données ont-elles été téléchargées ?
@@ -255,6 +255,27 @@ with onglet_prev:
             f"**{formater(prevision_finale, unite, decimales)}** "
             f"(entre {formater(bas[-1], unite, decimales)} "
             f"et {formater(haut[-1], unite, decimales)})."
+        )
+
+    # Détails de la méthode, repliés par défaut pour ceux qui veulent en savoir plus
+    with st.expander("Méthode et limites"):
+        st.markdown(
+            """
+**Méthode.** La projection prolonge la tendance linéaire observée sur la période
+d'entraînement choisie. La bande d'incertitude est calculée à partir de l'écart
+entre les données réelles et la tendance.
+
+**Limites.** Le modèle ne tient pas compte des chocs externes : variations des
+prix des matières premières, crises sanitaires, économiques ou politiques.
+Il ne peut donc pas anticiper une rupture comme celle de 2020.
+
+**Évaluation.** La fiabilité est mesurée par backtesting (apprentissage sur
+2000-2018, comparaison avec les valeurs réelles 2019-2025) à l'aide de
+l'erreur absolue moyenne (MAE).
+
+**Source.** Banque mondiale, Indicateurs du développement dans le monde
+(licence CC BY 4.0).
+            """
         )
 
 # Onglet 3 : mini backtesting
